@@ -17,7 +17,7 @@ android-verify:
     GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
     GIT_DEPTH: "1"
   cache:
-    key: "aurora-android-gradle-v1"
+    key: "aurora-android-gradle-v2"
     paths:
       - .gradle/caches/
       - .gradle/wrapper/
@@ -32,7 +32,9 @@ android-verify:
     - mkdir -p "$ANDROID_HOME/cmdline-tools/latest"
     - mv /tmp/android-cmdline-tools/cmdline-tools/* "$ANDROID_HOME/cmdline-tools/latest/"
     - export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+    - set +o pipefail
     - yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null
+    - set -o pipefail
     - sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.13113456" "cmake;3.31.6"
     - wget -q https://services.gradle.org/distributions/gradle-8.14.3-bin.zip -O /tmp/gradle.zip
     - unzip -q /tmp/gradle.zip -d /opt
