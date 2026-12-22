@@ -214,6 +214,10 @@ object AppBackupManager {
                                 is Int -> editor.putInt(key, value)
                                 is Long -> editor.putLong(key, value)
                                 is Float -> editor.putFloat(key, value)
+                                is Set<*> -> {
+                                    @Suppress("UNCHECKED_CAST")
+                                    editor.putStringSet(key, value as Set<String>)
+                                }
                             }
                         }
                         check(editor.commit()) { "Не удалось откатить настройки приложения." }
