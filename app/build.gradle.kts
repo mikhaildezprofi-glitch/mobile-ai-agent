@@ -18,8 +18,8 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+            applicationIdSuffix = ".aurora.test"
+            versionNameSuffix = "-aurora-test"
         }
         release {
             isMinifyEnabled = false

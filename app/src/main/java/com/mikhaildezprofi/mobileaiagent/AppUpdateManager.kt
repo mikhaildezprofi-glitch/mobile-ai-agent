@@ -25,7 +25,7 @@ import java.security.MessageDigest
 object AppUpdateManager {
     private const val RELEASE_API =
         "https://api.github.com/repos/mikhaildezprofi-glitch/mobile-ai-agent/releases/latest"
-    private const val EXPECTED_PACKAGE = "com.mikhaildezprofi.mobileaiagent.debug"
+    private const val EXPECTED_PACKAGE = "com.mikhaildezprofi.mobileaiagent.aurora.test"
     private const val MAX_APK_BYTES = 250L * 1024L * 1024L
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 45_000
