@@ -14,13 +14,18 @@ object AvatarCatalog {
     private const val MAX_BYTES = 12L * 1024L * 1024L
     private const val MAX_DIMENSION = 4096
 
-    fun directory(context: Context): File =
-        File(context.filesDir, "aurora/avatars").apply { mkdirs() }
+    fun directory(context: Context): File {
+        val appExternal = context.getExternalFilesDir(null)
+        val root = if (appExternal != null) File(appExternal, "AURORA/Avatars")
+            else File(context.filesDir, "aurora/avatars")
+        return root.apply { mkdirs() }
+    }
 
     fun list(context: Context): List<File> =
         directory(context).listFiles()
             ?.filter { it.isFile && it.extension.lowercase() in setOf("png", "jpg", "jpeg", "webp") }
             ?.sortedByDescending { it.lastModified() }
+            ?.take(30)
             ?: emptyList()
 
     fun importFromUri(context: Context, uri: Uri): File {
