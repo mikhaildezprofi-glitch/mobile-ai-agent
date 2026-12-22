@@ -67,7 +67,7 @@ fun AuroraAvatar(style: String, isThinking: Boolean, modifier: Modifier = Modifi
         if (style == "fox" || style == "cat") {
             val earPath = Path().apply {
                 moveTo(cx - headW * .42f, headTop + headH * .18f)
-                lineTo(cx - headW * .62f, headTop - unit * if (style == "fox") .24f else .18f)
+                lineTo(cx - headW * .62f, headTop - unit * (if (style == "fox") .24f else .18f))
                 lineTo(cx - headW * .12f, headTop + headH * .05f)
                 close()
                 moveTo(cx + headW * .42f, headTop + headH * .18f)

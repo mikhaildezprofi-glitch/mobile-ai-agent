@@ -1179,7 +1179,7 @@ fun MainScreen() {
             ModalDrawerSheet {
                 Spacer(Modifier.height(20.dp))
                 Text(
-                    "MOBILE AI",
+                    "AURORA",
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
