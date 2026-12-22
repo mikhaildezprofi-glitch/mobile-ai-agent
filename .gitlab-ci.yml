@@ -29,8 +29,9 @@ android-verify:
     - wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/android-cmdline-tools.zip
     - mkdir -p /tmp/android-cmdline-tools
     - unzip -q /tmp/android-cmdline-tools.zip -d /tmp/android-cmdline-tools
+    - rm -rf "$ANDROID_HOME/cmdline-tools/latest"
     - mkdir -p "$ANDROID_HOME/cmdline-tools/latest"
-    - mv /tmp/android-cmdline-tools/cmdline-tools/* "$ANDROID_HOME/cmdline-tools/latest/"
+    - cp -a /tmp/android-cmdline-tools/cmdline-tools/. "$ANDROID_HOME/cmdline-tools/latest/"
     - export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
     - set +o pipefail
     - yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null
