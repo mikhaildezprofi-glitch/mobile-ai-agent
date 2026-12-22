@@ -9,7 +9,7 @@ stages:
 
 android-verify:
   stage: verify
-  image: ubuntu:24.04
+  image: gradle:8.14.3-jdk17
   timeout: 60m
   variables:
     ANDROID_HOME: "$CI_PROJECT_DIR/.android-sdk"
@@ -17,14 +17,14 @@ android-verify:
     GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
     GIT_DEPTH: "1"
   cache:
-    key: "aurora-android-gradle-v2"
+    key: "aurora-android-gradle-v3"
     paths:
       - .gradle/caches/
       - .gradle/wrapper/
       - .android-sdk/
   before_script:
     - apt-get update
-    - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openjdk-17-jdk wget unzip git python3 ca-certificates
+    - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends wget unzip git python3 ca-certificates
     - mkdir -p "$ANDROID_HOME/cmdline-tools"
     - wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/android-cmdline-tools.zip
     - mkdir -p /tmp/android-cmdline-tools
@@ -36,16 +36,13 @@ android-verify:
     - yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null
     - set -o pipefail
     - sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.13113456" "cmake;3.31.6"
-    - wget -q https://services.gradle.org/distributions/gradle-8.14.3-bin.zip -O /tmp/gradle.zip
-    - unzip -q /tmp/gradle.zip -d /opt
-    - export PATH="/opt/gradle-8.14.3/bin:$PATH"
     - mkdir -p third_party
     - git clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git third_party/llama.cpp
     - git -C third_party/llama.cpp checkout 3de52ac38818978d6da8f386eda43a856e53714a
     - sed -i 's/listOf("arm64-v8a", "x86_64")/listOf("arm64-v8a")/' third_party/llama.cpp/examples/llama.android/lib/build.gradle.kts
     - python3 scripts/patch-llama-diagnostics.py
   script:
-    - export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:/opt/gradle-8.14.3/bin:$PATH"
+    - export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
     - gradle --no-daemon --stacktrace :app:testDebugUnitTest
     - gradle --no-daemon --stacktrace :app:assembleDebug
     - bash scripts/test-runtime-config.sh
