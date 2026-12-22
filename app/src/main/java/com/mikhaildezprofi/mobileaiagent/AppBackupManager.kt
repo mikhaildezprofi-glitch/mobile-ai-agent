@@ -139,45 +139,119 @@ object AppBackupManager {
             validatedFiles[name] = content
         }
 
-        // Validate the complete backup before changing any app data.
+        // Snapshot every affected value first. A failure in any later step rolls
+        // back files, chat history and preferences instead of leaving a mixed restore.
         val runtimeDirectory = java.io.File(context.filesDir, "runtime")
         require(runtimeDirectory.exists() || runtimeDirectory.mkdirs()) {
             "Не удалось подготовить папку настроек."
         }
-        validatedFiles.forEach { (name, content) ->
+        val fileSnapshots = validatedFiles.keys.associateWith { name ->
             val target = java.io.File(runtimeDirectory, name)
-            val temporary = java.io.File(runtimeDirectory, "$name.restore.tmp")
-            val previous = java.io.File(runtimeDirectory, "$name.restore.previous")
-            temporary.writeText(content)
-            if (previous.exists()) previous.delete()
-            if (target.exists() && !target.renameTo(previous)) {
-                temporary.delete()
-                error("Не удалось подготовить замену файла настроек: $name")
-            }
-            if (!temporary.renameTo(target)) {
-                temporary.delete()
-                if (previous.exists()) previous.renameTo(target)
-                error("Не удалось сохранить файл настроек: $name")
-            }
-            previous.delete()
+            if (target.isFile) target.readBytes() else null
         }
+        val chatsPrefs = context.getSharedPreferences("agent_chats", Context.MODE_PRIVATE)
+        val previousChats = chatsPrefs.getString("history", "[]") ?: "[]"
+        val runtimePrefs = context.getSharedPreferences("runtime_config_selection", Context.MODE_PRIVATE)
+        val previousRuntimePrefs = runtimePrefs.all.filterKeys { it in runtimePreferenceKeys }
 
-        context.getSharedPreferences("agent_chats", Context.MODE_PRIVATE)
-            .edit().putString("history", chats).commit()
-        val editor = context.getSharedPreferences("runtime_config_selection", Context.MODE_PRIVATE).edit()
-        runtimePreferenceKeys.forEach { key -> editor.remove(key) }
-        val restoredKeys = validatedPreferences.keys()
-        while (restoredKeys.hasNext()) {
-            val key = restoredKeys.next()
-            when (val value = validatedPreferences.get(key)) {
-                is String -> editor.putString(key, value)
-                is Boolean -> editor.putBoolean(key, value)
-                is Int -> editor.putInt(key, value)
-                is Long -> editor.putLong(key, value)
-                is Float -> editor.putFloat(key, value)
+        RestoreTransaction(
+            listOf(
+                RestoreTransaction.Step(
+                    apply = {
+                        validatedFiles.forEach { (name, content) ->
+                            writeAtomically(java.io.File(runtimeDirectory, name), content.toByteArray(Charsets.UTF_8))
+                        }
+                    },
+                    rollback = {
+                        fileSnapshots.forEach { (name, bytes) ->
+                            val target = java.io.File(runtimeDirectory, name)
+                            if (bytes == null) {
+                                check(!target.exists() || target.delete()) {
+                                    "Не удалось откатить файл настроек: $name"
+                                }
+                            } else {
+                                writeAtomically(target, bytes)
+                            }
+                        }
+                    }
+                ),
+                RestoreTransaction.Step(
+                    apply = {
+                        check(chatsPrefs.edit().putString("history", chats).commit()) {
+                            "Не удалось восстановить историю чатов."
+                        }
+                    },
+                    rollback = {
+                        check(chatsPrefs.edit().putString("history", previousChats).commit()) {
+                            "Не удалось откатить историю чатов."
+                        }
+                    }
+                ),
+                RestoreTransaction.Step(
+                    apply = {
+                        val editor = runtimePrefs.edit()
+                        runtimePreferenceKeys.forEach { key -> editor.remove(key) }
+                        val restoredKeys = validatedPreferences.keys()
+                        while (restoredKeys.hasNext()) {
+                            val key = restoredKeys.next()
+                            when (val value = validatedPreferences.get(key)) {
+                                is String -> editor.putString(key, value)
+                                is Boolean -> editor.putBoolean(key, value)
+                                is Int -> editor.putInt(key, value)
+                                is Long -> editor.putLong(key, value)
+                                is Float -> editor.putFloat(key, value)
+                            }
+                        }
+                        check(editor.commit()) { "Не удалось восстановить настройки приложения." }
+                    },
+                    rollback = {
+                        val editor = runtimePrefs.edit()
+                        runtimePreferenceKeys.forEach { key -> editor.remove(key) }
+                        previousRuntimePrefs.forEach { (key, value) ->
+                            when (value) {
+                                is String -> editor.putString(key, value)
+                                is Boolean -> editor.putBoolean(key, value)
+                                is Int -> editor.putInt(key, value)
+                                is Long -> editor.putLong(key, value)
+                                is Float -> editor.putFloat(key, value)
+                                is Set<*> -> {
+                                    @Suppress("UNCHECKED_CAST")
+                                    editor.putStringSet(key, value as Set<String>)
+                                }
+                            }
+                        }
+                        check(editor.commit()) { "Не удалось откатить настройки приложения." }
+                    }
+                )
+            )
+        ).execute()
+    }
+
+
+    private fun writeAtomically(target: java.io.File, bytes: ByteArray) {
+        val temporary = java.io.File(target.parentFile, "${target.name}.restore.tmp")
+        try {
+            java.io.FileOutputStream(temporary).use { stream ->
+                stream.write(bytes)
+                stream.fd.sync()
             }
+            try {
+                java.nio.file.Files.move(
+                    temporary.toPath(),
+                    target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                )
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(
+                    temporary.toPath(),
+                    target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            }
+        } finally {
+            if (temporary.exists()) temporary.delete()
         }
-        check(editor.commit()) { "Не удалось восстановить настройки приложения." }
     }
 
     private fun validateChatHistory(raw: String) {
