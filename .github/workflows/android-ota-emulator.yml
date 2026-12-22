@@ -48,13 +48,11 @@ jobs:
 
       - name: Set up Android SDK, NDK and CMake
         uses: android-actions/setup-android@v3
-        with:
-          packages: |
-            platform-tools
-            platforms;android-36
-            build-tools;36.0.0
-            ndk;29.0.13113456
-            cmake;3.31.6
+
+      - name: Install Android SDK, NDK and CMake packages
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.13113456" "cmake;3.31.6"
 
       - name: Checkout pinned llama.cpp
         uses: actions/checkout@v4
@@ -129,7 +127,8 @@ jobs:
           "$APKSIGNER" verify --verbose "$APK"
           CERT_OUTPUT="$("$APKSIGNER" verify --print-certs "$APK")"
           printf '%s\n' "$CERT_OUTPUT"
-          echo "$CERT_OUTPUT" | grep -qi '31051060b90d2c3bde077ea094931c3940f55019e3846b92ce395fbee4f15abb'
+          CERT_NORMALIZED="$(printf '%s' "$CERT_OUTPUT" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          echo "$CERT_NORMALIZED" | grep -q '31051060b90d2c3bde077ea094931c3940f55019e3846b92ce395fbee4f15abb'
           cp "$APK" "$RUNNER_TEMP/ota/candidate-v25.apk"
           rm -f "$KEYSTORE"
 
@@ -151,7 +150,7 @@ jobs:
             VERSION_LINE="$(adb shell dumpsys package "$PACKAGE" | grep -m1 'versionCode=')"
             echo "$VERSION_LINE"
             echo "$VERSION_LINE" | grep -q 'versionCode=25'
-            MARKER="$(adb shell run-as "$PACKAGE" cat files/ota-validation/marker.txt | tr -d '\\r')"
+            MARKER="$(adb shell run-as "$PACKAGE" cat files/ota-validation/marker.txt | tr -d '\r')"
             test "$MARKER" = "AURORA_OTA_DATA_PRESERVATION_OK"
             echo "OTA_PACKAGE_UPDATE=PASS"
             echo "OTA_VERSION_CODE_24_TO_25=PASS"
