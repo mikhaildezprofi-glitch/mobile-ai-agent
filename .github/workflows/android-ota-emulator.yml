@@ -107,7 +107,7 @@ jobs:
           import re
           path = Path("app/build.gradle.kts")
           source = path.read_text()
-          updated, count = re.subn(r'(versionCode\\s*=\\s*)24\\b', r'\\g<1>25', source, count=1)
+          updated, count = re.subn(r'(versionCode\s*=\s*)24\b', r'\g<1>25', source, count=1)
           if count != 1:
               raise SystemExit("Expected exactly one versionCode = 24 declaration")
           path.write_text(updated)
