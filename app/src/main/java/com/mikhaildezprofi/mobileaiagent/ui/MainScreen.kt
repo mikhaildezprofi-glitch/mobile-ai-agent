@@ -299,6 +299,8 @@ fun MainScreen() {
     var showPlusMenu by remember { mutableStateOf(false) }
     var showModelDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showLiveMode by remember { mutableStateOf(false) }
+    var showVoiceSettingsDialog by remember { mutableStateOf(false) }
     val auroraAppearance = remember(appContext) {
         appContext.getSharedPreferences("aurora_appearance", Context.MODE_PRIVATE)
     }
@@ -1352,6 +1354,9 @@ fun MainScreen() {
                         }
                     },
                     actions = {
+                        IconButton(onClick = { showLiveMode = !showLiveMode }) {
+                            Icon(Icons.Default.Mic, contentDescription = if (showLiveMode) "Закрыть Live" else "Открыть Live", tint = if (showLiveMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                        }
                         IconButton(
                             enabled = !busy,
                             onClick = {
@@ -1372,7 +1377,7 @@ fun MainScreen() {
                 )
             },
             bottomBar = {
-                Surface(shadowElevation = 8.dp) {
+                if (!showLiveMode) Surface(shadowElevation = 8.dp) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1437,7 +1442,19 @@ fun MainScreen() {
                 }
             }
         ) { padding ->
-            if (messages.isEmpty()) {
+            if (showLiveMode) {
+                AuroraLiveModeScreen(
+                    avatarStyle = avatarStyle,
+                    avatarImagePath = avatarImagePath,
+                    isThinking = busy,
+                    latestAssistantResponse = messages.lastOrNull { it.speaker != "Вы" }?.text.orEmpty(),
+                    onOpenVoiceSettings = { showVoiceSettingsDialog = true },
+                    onRecognizedText = { recognized ->
+                        input = recognized
+                        scope.launch { delay(120); sendMessage() }
+                    }
+                )
+            } else if (messages.isEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1446,12 +1463,6 @@ fun MainScreen() {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    AuroraAvatarDisplay(
-                        style = avatarStyle,
-                        imagePath = avatarImagePath,
-                        isThinking = busy,
-                        modifier = Modifier.size(220.dp)
-                    )
                     Spacer(Modifier.height(10.dp))
                     Text(
                         "AURORA",
@@ -1487,23 +1498,6 @@ fun MainScreen() {
                     contentPadding = PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            AuroraAvatarDisplay(style = avatarStyle, imagePath = avatarImagePath, isThinking = busy, modifier = Modifier.size(76.dp))
-                            Column {
-                                Text("AURORA", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                Text(
-                                    if (busy) "Формирую ответ…" else "Исследовательский помощник",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                            }
-                        }
-                    }
                     items(messages) { message ->
                         val isUser = message.speaker == "Вы"
                         val displayText = if (isUser) message.text else visibleChatText(message.text)
@@ -1673,7 +1667,7 @@ fun MainScreen() {
                     modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Внешность Авроры", fontWeight = FontWeight.SemiBold)
+                    Text("Аватар Live-режима", fontWeight = FontWeight.SemiBold)
                     AuroraAvatarDisplay(
                         style = avatarStyle,
                         imagePath = avatarImagePath,
@@ -1695,6 +1689,9 @@ fun MainScreen() {
                         onClick = { avatarImportLauncher.launch(arrayOf("image/png", "image/jpeg", "image/webp")) },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Загрузить сторонний аватар") }
+                    Button(onClick = { showVoiceSettingsDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Голос и речь Live-режима")
+                    }
                     if (avatarFiles.isNotEmpty()) {
                         Text("Мои аватары", fontWeight = FontWeight.SemiBold)
                         avatarFiles.forEach { file ->
@@ -2093,6 +2090,10 @@ fun MainScreen() {
                 TextButton(onClick = { showSettingsDialog = false }) { Text("Отмена") }
             }
         )
+    }
+
+    if (showVoiceSettingsDialog) {
+        AuroraVoiceSettingsDialog(onDismiss = { showVoiceSettingsDialog = false })
     }
 
     if (showDiagnosticsDialog) {
