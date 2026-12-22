@@ -305,6 +305,34 @@ fun MainScreen() {
     var avatarStyle by remember {
         mutableStateOf(auroraAppearance.getString("avatar_style", "human") ?: "human")
     }
+    var avatarImagePath by remember {
+        mutableStateOf(auroraAppearance.getString("avatar_image_path", null))
+    }
+    var avatarFiles by remember { mutableStateOf(AvatarCatalog.list(appContext)) }
+    val avatarImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                val imported = withContext(Dispatchers.IO) {
+                    uris.mapNotNull { uri ->
+                        runCatching { AvatarCatalog.importFromUri(appContext, uri) }.getOrNull()
+                    }
+                }
+                avatarFiles = AvatarCatalog.list(appContext)
+                imported.firstOrNull()?.let { file ->
+                    avatarImagePath = file.absolutePath
+                    avatarStyle = "custom"
+                    auroraAppearance.edit()
+                        .putString("avatar_style", "custom")
+                        .putString("avatar_image_path", file.absolutePath)
+                        .apply()
+                    status = "Аватар добавлен в каталог AURORA."
+                }
+                if (imported.isEmpty()) status = "Не удалось импортировать аватар. Поддерживаются PNG, JPEG и WebP до 12 МБ."
+            }
+        }
+    }
     var showDiagnosticsDialog by remember { mutableStateOf(false) }
     var showCapabilitiesDialog by remember { mutableStateOf(false) }
     var visionDownloadBusy by remember { mutableStateOf(false) }
@@ -1418,8 +1446,9 @@ fun MainScreen() {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    AuroraAvatar(
+                    AuroraAvatarDisplay(
                         style = avatarStyle,
+                        imagePath = avatarImagePath,
                         isThinking = busy,
                         modifier = Modifier.size(220.dp)
                     )
@@ -1464,7 +1493,7 @@ fun MainScreen() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            AuroraAvatar(style = avatarStyle, isThinking = busy, modifier = Modifier.size(76.dp))
+                            AuroraAvatarDisplay(style = avatarStyle, imagePath = avatarImagePath, isThinking = busy, modifier = Modifier.size(76.dp))
                             Column {
                                 Text("AURORA", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                 Text(
@@ -1645,13 +1674,48 @@ fun MainScreen() {
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text("Внешность Авроры", fontWeight = FontWeight.SemiBold)
-                    AuroraAvatar(style = avatarStyle, isThinking = false, modifier = Modifier.size(144.dp).align(Alignment.CenterHorizontally))
+                    AuroraAvatarDisplay(
+                        style = avatarStyle,
+                        imagePath = avatarImagePath,
+                        isThinking = false,
+                        modifier = Modifier.size(144.dp).align(Alignment.CenterHorizontally)
+                    )
                     AuroraAvatarPicker(
                         selected = avatarStyle,
                         onSelected = { selected ->
                             avatarStyle = selected
-                            auroraAppearance.edit().putString("avatar_style", selected).apply()
+                            avatarImagePath = null
+                            auroraAppearance.edit()
+                                .putString("avatar_style", selected)
+                                .remove("avatar_image_path")
+                                .apply()
                         }
+                    )
+                    Button(
+                        onClick = { avatarImportLauncher.launch(arrayOf("image/png", "image/jpeg", "image/webp")) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Загрузить сторонний аватар") }
+                    if (avatarFiles.isNotEmpty()) {
+                        Text("Мои аватары", fontWeight = FontWeight.SemiBold)
+                        avatarFiles.forEach { file ->
+                            FilterChip(
+                                selected = avatarImagePath == file.absolutePath,
+                                onClick = {
+                                    avatarImagePath = file.absolutePath
+                                    avatarStyle = "custom"
+                                    auroraAppearance.edit()
+                                        .putString("avatar_style", "custom")
+                                        .putString("avatar_image_path", file.absolutePath)
+                                        .apply()
+                                },
+                                label = { Text(file.nameWithoutExtension) }
+                            )
+                        }
+                    }
+                    Text(
+                        "Каталог аватаров: ${AvatarCatalog.directory(appContext).absolutePath}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     HorizontalDivider()
                     Text("Режим: ${if (mode == AgentMode.LOCAL) "Локальный" else "Гибридный"}")

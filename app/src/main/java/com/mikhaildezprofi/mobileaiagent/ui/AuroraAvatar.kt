@@ -177,3 +177,26 @@ fun AuroraAvatarPicker(selected: String, onSelected: (String) -> Unit) {
         }
     }
 }
+
+
+@Composable
+fun AuroraAvatarDisplay(
+    style: String,
+    imagePath: String?,
+    isThinking: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val bitmap = remember(imagePath) {
+        imagePath?.let { path -> runCatching { android.graphics.BitmapFactory.decodeFile(path) }.getOrNull() }
+    }
+    if (bitmap != null) {
+        androidx.compose.foundation.Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = "Аватар AURORA",
+            modifier = modifier.clip(androidx.compose.foundation.shape.CircleShape),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop
+        )
+    } else {
+        AuroraAvatar(style = if (style == "custom") "human" else style, isThinking = isThinking, modifier = modifier)
+    }
+}
