@@ -43,12 +43,16 @@ android-verify:
     - python3 scripts/patch-llama-diagnostics.py
   script:
     - export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+    - if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then echo "ANDROID_EMULATOR_KVM=available"; else echo "ANDROID_EMULATOR_KVM=unavailable"; fi
     - gradle --no-daemon --stacktrace :app:testDebugUnitTest
     - gradle --no-daemon --stacktrace :app:assembleDebug
     - bash scripts/test-runtime-config.sh
   artifacts:
     when: always
     expire_in: 14 days
+    reports:
+      junit:
+        - app/build/test-results/testDebugUnitTest/*.xml
     paths:
       - app/build/outputs/apk/debug/app-debug.apk
       - app/build/reports/tests/
