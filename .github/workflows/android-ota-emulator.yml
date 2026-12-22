@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   ota-update:
-    # ARM64 runner + ARM64 emulator matches the APK's native llama.cpp ABI.
+    # x86_64 runner avoids ARM64 AAPT2 incompatibility; APK includes ARM64 and x86_64 native ABIs.
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -135,6 +135,8 @@ jobs:
           rm -f "$KEYSTORE"
 
       - name: Install v24, write app-private marker, then OTA-update to v25
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
