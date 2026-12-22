@@ -190,7 +190,16 @@ fun AuroraAvatarDisplay(
     modifier: Modifier = Modifier
 ) {
     val bitmap = remember(imagePath) {
-        imagePath?.let { path -> runCatching { android.graphics.BitmapFactory.decodeFile(path) }.getOrNull() }
+        imagePath?.let { path ->
+            runCatching {
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(path, bounds)
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1024) sample *= 2
+                val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                android.graphics.BitmapFactory.decodeFile(path, options)
+            }.getOrNull()
+        }
     }
     if (bitmap != null) {
         androidx.compose.foundation.Image(
