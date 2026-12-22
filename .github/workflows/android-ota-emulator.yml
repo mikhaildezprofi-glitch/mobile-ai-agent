@@ -49,7 +49,12 @@ jobs:
       - name: Set up Android SDK, NDK and CMake
         uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools platforms;android-36 build-tools;36.0.0 ndk;29.0.13113456 cmake;3.31.6
+          packages: |
+            platform-tools
+            platforms;android-36
+            build-tools;36.0.0
+            ndk;29.0.13113456
+            cmake;3.31.6
 
       - name: Checkout pinned llama.cpp
         uses: actions/checkout@v4
@@ -87,7 +92,8 @@ jobs:
           "$APKSIGNER" verify --verbose "$APK"
           CERT_OUTPUT="$("$APKSIGNER" verify --print-certs "$APK")"
           printf '%s\n' "$CERT_OUTPUT"
-          echo "$CERT_OUTPUT" | grep -qi '31051060b90d2c3bde077ea094931c3940f55019e3846b92ce395fbee4f15abb'
+          CERT_NORMALIZED="$(printf '%s' "$CERT_OUTPUT" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          echo "$CERT_NORMALIZED" | grep -q '31051060b90d2c3bde077ea094931c3940f55019e3846b92ce395fbee4f15abb'
           mkdir -p "$RUNNER_TEMP/ota"
           cp "$APK" "$RUNNER_TEMP/ota/baseline-v24.apk"
           rm -f "$KEYSTORE"
