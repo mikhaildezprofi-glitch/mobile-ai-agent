@@ -61,6 +61,7 @@ import com.arm.aichat.VisionInferenceEngine
 import com.mikhaildezprofi.mobileaiagent.AgentCoordinator
 import com.mikhaildezprofi.mobileaiagent.AgentTaskKind
 import com.mikhaildezprofi.mobileaiagent.AppBackupManager
+import com.mikhaildezprofi.mobileaiagent.AppUpdateManager
 import com.mikhaildezprofi.mobileaiagent.VisionModelAssets
 import com.mikhaildezprofi.mobileaiagent.AgentProviderKind
 import com.mikhaildezprofi.mobileaiagent.ImageAttachmentSource
@@ -336,6 +337,11 @@ fun MainScreen() {
         }
     }
     var showDiagnosticsDialog by remember { mutableStateOf(false) }
+    var appUpdateInfo by remember { mutableStateOf<AppUpdateManager.UpdateInfo?>(null) }
+    var appUpdateFile by remember { mutableStateOf<File?>(null) }
+    var appUpdateBusy by remember { mutableStateOf(false) }
+    var appUpdateStatus by remember { mutableStateOf("Проверка ещё не выполнялась.") }
+    var showAppUpdateDialog by remember { mutableStateOf(false) }
     var showCapabilitiesDialog by remember { mutableStateOf(false) }
     var visionDownloadBusy by remember { mutableStateOf(false) }
     var visionDownloadProgress by remember { mutableFloatStateOf(0f) }
@@ -2042,6 +2048,40 @@ fun MainScreen() {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+
+                    HorizontalDivider()
+                    Text("Обновление приложения", fontWeight = FontWeight.SemiBold)
+                    OutlinedButton(
+                        enabled = !appUpdateBusy,
+                        onClick = {
+                            appUpdateBusy = true
+                            scope.launch {
+                                try {
+                                    val update = AppUpdateManager.checkForUpdate(appContext)
+                                    appUpdateInfo = update
+                                    appUpdateFile = null
+                                    if (update == null) {
+                                        appUpdateStatus = "Установлена последняя доступная версия ($appVersion)."
+                                    } else {
+                                        appUpdateStatus = "Найдена версия ${update.versionName}."
+                                        showAppUpdateDialog = true
+                                    }
+                                } catch (error: Exception) {
+                                    appUpdateStatus = "Проверка не выполнена: ${error.message ?: error.javaClass.simpleName}"
+                                } finally {
+                                    appUpdateBusy = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (appUpdateBusy) "Проверка…" else "Проверить обновления")
+                    }
+                    Text(
+                        appUpdateStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             },
             confirmButton = {
@@ -2094,6 +2134,69 @@ fun MainScreen() {
 
     if (showVoiceSettingsDialog) {
         AuroraVoiceSettingsDialog(onDismiss = { showVoiceSettingsDialog = false })
+    }
+
+    if (showAppUpdateDialog && appUpdateInfo != null) {
+        val update = appUpdateInfo!!
+        AlertDialog(
+            onDismissRequest = { if (!appUpdateBusy) showAppUpdateDialog = false },
+            title = { Text("Обновление AURORA") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Доступна версия ${update.versionName} (build ${update.versionCode}).")
+                    if (update.releaseNotes.isNotBlank()) {
+                        Text(update.releaseNotes.take(3000))
+                    }
+                    if (!update.signatureMatches) {
+                        Text(
+                            "Подпись APK отличается от установленной. Android не разрешит обновление поверх этой копии. Нужен однократный переход на постоянную подпись с предварительным резервным копированием данных.",
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else {
+                        Text("Подпись проверена. После подтверждения Android откроет системный установщик. Данные приложения сохраняются.")
+                    }
+                    if (appUpdateStatus.isNotBlank()) {
+                        Text(appUpdateStatus, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !appUpdateBusy && update.signatureMatches,
+                    onClick = {
+                        appUpdateBusy = true
+                        scope.launch {
+                            try {
+                                val apk = appUpdateFile ?: AppUpdateManager.downloadAndVerify(appContext, update)
+                                    .also { appUpdateFile = it }
+                                appUpdateStatus = "APK проверен. Открываю системный установщик…"
+                                val launched = AppUpdateManager.openInstaller(appContext, apk)
+                                if (!launched) {
+                                    appUpdateStatus = "Разрешите AURORA устанавливать APK в системных настройках, затем вернитесь сюда и нажмите «Установить» ещё раз."
+                                }
+                            } catch (error: Exception) {
+                                appUpdateStatus = "Обновление не выполнено: ${error.message ?: error.javaClass.simpleName}"
+                            } finally {
+                                appUpdateBusy = false
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        when {
+                            appUpdateBusy -> "Подготовка…"
+                            appUpdateFile != null -> "Установить"
+                            else -> "Скачать и установить"
+                        }
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { if (!appUpdateBusy) showAppUpdateDialog = false }) {
+                    Text("Закрыть")
+                }
+            }
+        )
     }
 
     if (showDiagnosticsDialog) {

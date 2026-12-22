@@ -169,6 +169,7 @@ jobs:
               "github_run_number": os.environ["GITHUB_RUN_NUMBER"],
               "version_code": int(code.group(1)) if code else None,
               "version_name": version_name,
+              "application_id": "com.mikhaildezprofi.mobileaiagent.debug",
               "apk_sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
               "apk_signature_verified": True,
               "apk_signing_mode": os.environ.get("APK_SIGNING_MODE", "unknown"),
@@ -190,8 +191,12 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Block public release when persistent signing is not configured
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/heads/sync/') && env.APK_SIGNING_MODE != 'persistent-github-secret'
+        run: echo "::warning::APK artifact built, but no GitHub Release was published because the persistent signing keystore is not configured."
+
       - name: Publish per-build release for GitLab and device pickup
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/heads/sync/')
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/heads/sync/') && env.APK_SIGNING_MODE == 'persistent-github-secret'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
