@@ -342,6 +342,9 @@ fun MainScreen() {
     var appUpdateBusy by remember { mutableStateOf(false) }
     var appUpdateStatus by remember { mutableStateOf("Проверка ещё не выполнялась.") }
     var showAppUpdateDialog by remember { mutableStateOf(false) }
+    val appUpdatePreferences = remember(appContext) {
+        appContext.getSharedPreferences("app_update_state", Context.MODE_PRIVATE)
+    }
     var showCapabilitiesDialog by remember { mutableStateOf(false) }
     var visionDownloadBusy by remember { mutableStateOf(false) }
     var visionDownloadProgress by remember { mutableFloatStateOf(0f) }
@@ -438,6 +441,35 @@ fun MainScreen() {
             if (latestSavedChat != null) {
                 messages.addAll(latestSavedChat.messages.takeLast(runtimeConfig.maxHistoryMessages))
                 currentChatId = latestSavedChat.id
+            }
+        }
+    }
+
+    // Check for updates automatically, at most once every 24 hours.
+    // Installation is never automatic: Android still asks the user to confirm.
+    LaunchedEffect(appContext) {
+        val now = System.currentTimeMillis()
+        val lastCheck = appUpdatePreferences.getLong("last_auto_check_ms", 0L)
+        if (now - lastCheck >= 24L * 60L * 60L * 1000L) {
+            appUpdateBusy = true
+            try {
+                val update = AppUpdateManager.checkForUpdate(appContext)
+                appUpdateInfo = update
+                appUpdateFile = null
+                if (update != null) {
+                    appUpdateStatus = "Найдена версия ${update.versionName}."
+                    showAppUpdateDialog = true
+                } else {
+                    appUpdateStatus = "Установлена последняя доступная версия ($appVersion)."
+                }
+                appUpdatePreferences.edit().putLong("last_auto_check_ms", now).apply()
+            } catch (error: Exception) {
+                appUpdateStatus = "Автопроверка не выполнена: ${error.message ?: error.javaClass.simpleName}"
+                appUpdatePreferences.edit()
+                    .putLong("last_auto_check_ms", now - 18L * 60L * 60L * 1000L)
+                    .apply()
+            } finally {
+                appUpdateBusy = false
             }
         }
     }

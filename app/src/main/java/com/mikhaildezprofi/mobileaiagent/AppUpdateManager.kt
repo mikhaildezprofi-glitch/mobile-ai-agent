@@ -25,7 +25,6 @@ import java.security.MessageDigest
 object AppUpdateManager {
     private const val RELEASE_API =
         "https://api.github.com/repos/mikhaildezprofi-glitch/mobile-ai-agent/releases/latest"
-    private const val EXPECTED_PACKAGE = "com.mikhaildezprofi.mobileaiagent.aurora.test"
     private const val MAX_APK_BYTES = 250L * 1024L * 1024L
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 45_000
@@ -47,9 +46,6 @@ object AppUpdateManager {
     )
 
     suspend fun checkForUpdate(context: Context): UpdateInfo? = withContext(Dispatchers.IO) {
-        require(context.packageName == EXPECTED_PACKAGE) {
-            "Этот канал обновлений предназначен для сборки AURORA debug."
-        }
         val release = JSONObject(requestText(RELEASE_API, 512 * 1024))
         require(!release.optBoolean("draft", true) && !release.optBoolean("prerelease", true)) {
             "Последний релиз не является стабильным публичным релизом."
@@ -72,8 +68,11 @@ object AppUpdateManager {
         }
 
         val metadata = JSONObject(requestText(safeMetadataUrl, 64 * 1024))
-        require(metadata.optString("application_id") == EXPECTED_PACKAGE) {
+        require(metadata.optString("application_id") == context.packageName) {
             "APK предназначен для другого applicationId."
+        }
+        require(metadata.optBoolean("apk_signature_verified", false)) {
+            "Подпись APK не подтверждена CI. Установка заблокирована."
         }
         require(metadata.optString("apk_signing_mode") == "persistent-github-secret") {
             "Релиз подписан временным ключом. Установка заблокирована ради защиты от несовместимых и подменённых APK."
