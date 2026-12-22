@@ -153,6 +153,30 @@ object AppUpdateManager {
                 require(total == declared) { "Загружен неполный APK." }
                 val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
                 require(actualHash == update.apkSha256) { "SHA-256 APK не совпадает. Установка отменена." }
+
+                // Verify the downloaded APK itself, not only the release metadata.
+                // Metadata and APK can be replaced together; the installed Android
+                // package signature must still match the certificate on the actual file.
+                require(update.signatureMatches) {
+                    "Сертификат релиза не совпадает с установленным приложением."
+                }
+                val archiveInfo = context.packageManager.getPackageArchiveInfo(
+                    temporary.absolutePath,
+                    PackageManager.GET_SIGNING_CERTIFICATES
+                ) ?: error("Android не смог прочитать APK после загрузки.")
+                require(archiveInfo.packageName == context.packageName) {
+                    "Загруженный APK предназначен для другого приложения."
+                }
+                val archiveSigners = archiveInfo.signingInfo?.apkContentsSigners
+                    ?: error("Не удалось прочитать сертификат загруженного APK.")
+                require(archiveSigners.size == 1) {
+                    "APK подписан неподдерживаемым набором сертификатов."
+                }
+                val archiveSignerHash = sha256(archiveSigners.single().toByteArray())
+                require(archiveSignerHash == update.signerSha256) {
+                    "Сертификат загруженного APK не совпадает с проверенными метаданными."
+                }
+
                 if (target.exists()) target.delete()
                 check(temporary.renameTo(target)) { "Не удалось сохранить проверенный APK." }
                 target
