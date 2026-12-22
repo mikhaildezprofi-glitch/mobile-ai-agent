@@ -97,7 +97,7 @@ fun AuroraLiveModeScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) startAuroraRecognition(context, recognitionLauncher::launch) {
+        if (granted) startAuroraRecognition(context, { intent -> recognitionLauncher.launch(intent) }) {
             listening = true
             speechStatus = "Слушаю…"
         } else {
@@ -170,10 +170,8 @@ private fun startAuroraRecognition(
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
         putExtra(RecognizerIntent.EXTRA_PROMPT, "Говорите с AURORA")
     }
-    if (intent.resolveActivity(context.packageManager) != null) {
-        onStarted()
-        launch(intent)
-    }
+    onStarted()
+    launch(intent)
 }
 
 @Composable
