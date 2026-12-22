@@ -299,6 +299,12 @@ fun MainScreen() {
     var showPlusMenu by remember { mutableStateOf(false) }
     var showModelDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    val auroraAppearance = remember(appContext) {
+        appContext.getSharedPreferences("aurora_appearance", Context.MODE_PRIVATE)
+    }
+    var avatarStyle by remember {
+        mutableStateOf(auroraAppearance.getString("avatar_style", "human") ?: "human")
+    }
     var showDiagnosticsDialog by remember { mutableStateOf(false) }
     var showCapabilitiesDialog by remember { mutableStateOf(false) }
     var visionDownloadBusy by remember { mutableStateOf(false) }
@@ -1305,7 +1311,7 @@ fun MainScreen() {
                 TopAppBar(
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("MOBILE AI", fontWeight = FontWeight.SemiBold)
+                            Text("AURORA", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(6.dp))
                             Text("⌄", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -1408,10 +1414,28 @@ fun MainScreen() {
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(padding)
-                        .padding(24.dp),
+                        .padding(horizontal = 24.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
+                    AuroraAvatar(
+                        style = avatarStyle,
+                        isThinking = busy,
+                        modifier = Modifier.size(220.dp)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "AURORA",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        if (busy) "Обрабатываю запрос…" else "Ваш исследовательский ИИ-помощник",
+                        color = MaterialTheme.colorScheme.secondary,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Spacer(Modifier.height(18.dp))
                     Text(
                         "Чем могу помочь?",
                         style = MaterialTheme.typography.headlineSmall,
@@ -1434,6 +1458,23 @@ fun MainScreen() {
                     contentPadding = PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            AuroraAvatar(style = avatarStyle, isThinking = busy, modifier = Modifier.size(76.dp))
+                            Column {
+                                Text("AURORA", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    if (busy) "Формирую ответ…" else "Исследовательский помощник",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                        }
+                    }
                     items(messages) { message ->
                         val isUser = message.speaker == "Вы"
                         val displayText = if (isUser) message.text else visibleChatText(message.text)
@@ -1603,6 +1644,16 @@ fun MainScreen() {
                     modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Text("Внешность Авроры", fontWeight = FontWeight.SemiBold)
+                    AuroraAvatar(style = avatarStyle, isThinking = false, modifier = Modifier.size(144.dp).align(Alignment.CenterHorizontally))
+                    AuroraAvatarPicker(
+                        selected = avatarStyle,
+                        onSelected = { selected ->
+                            avatarStyle = selected
+                            auroraAppearance.edit().putString("avatar_style", selected).apply()
+                        }
+                    )
+                    HorizontalDivider()
                     Text("Режим: ${if (mode == AgentMode.LOCAL) "Локальный" else "Гибридный"}")
                     Text("Параметры интерфейса и промпт сохраняются отдельно от APK.")
                     HorizontalDivider()
