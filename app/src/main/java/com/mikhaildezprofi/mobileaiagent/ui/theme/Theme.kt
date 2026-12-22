@@ -1,31 +1,36 @@
 package com.mikhaildezprofi.mobileaiagent.ui.theme
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-private val ChatStyleColors = lightColorScheme(
-    primary = Color(0xFF212121),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFE8E8E8),
-    onPrimaryContainer = Color(0xFF202020),
-    secondary = Color(0xFF5D5D5D),
-    onSecondary = Color(0xFFFFFFFF),
-    background = Color(0xFFFFFFFF),
-    onBackground = Color(0xFF212121),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF212121),
-    surfaceVariant = Color(0xFFF2F2F2),
-    onSurfaceVariant = Color(0xFF5D5D5D),
-    outline = Color(0xFFD9D9D9),
-    outlineVariant = Color(0xFFE8E8E8)
+private val AuroraColors = darkColorScheme(
+    primary = Color(0xFF58E1D2),
+    onPrimary = Color(0xFF062A2B),
+    primaryContainer = Color(0xFF174C50),
+    onPrimaryContainer = Color(0xFFC5FFF7),
+    secondary = Color(0xFFB6A0FF),
+    onSecondary = Color(0xFF25164A),
+    secondaryContainer = Color(0xFF3A2C68),
+    onSecondaryContainer = Color(0xFFE7DEFF),
+    tertiary = Color(0xFFFFC36B),
+    onTertiary = Color(0xFF382100),
+    background = Color(0xFF090E1B),
+    onBackground = Color(0xFFEAF1FF),
+    surface = Color(0xFF10182A),
+    onSurface = Color(0xFFEAF1FF),
+    surfaceVariant = Color(0xFF1B2940),
+    onSurfaceVariant = Color(0xFFB6C4DB),
+    outline = Color(0xFF53627D),
+    outlineVariant = Color(0xFF34435D),
+    error = Color(0xFFFF7B86)
 )
 
 @Composable
 fun MobileAIAgentTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = ChatStyleColors,
+        colorScheme = AuroraColors,
         typography = MaterialTheme.typography,
         content = content
     )

@@ -61,6 +61,7 @@ import com.arm.aichat.VisionInferenceEngine
 import com.mikhaildezprofi.mobileaiagent.AgentCoordinator
 import com.mikhaildezprofi.mobileaiagent.AgentTaskKind
 import com.mikhaildezprofi.mobileaiagent.AppBackupManager
+import com.mikhaildezprofi.mobileaiagent.AppUpdateManager
 import com.mikhaildezprofi.mobileaiagent.VisionModelAssets
 import com.mikhaildezprofi.mobileaiagent.AgentProviderKind
 import com.mikhaildezprofi.mobileaiagent.ImageAttachmentSource
@@ -299,7 +300,51 @@ fun MainScreen() {
     var showPlusMenu by remember { mutableStateOf(false) }
     var showModelDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showLiveMode by remember { mutableStateOf(false) }
+    var showVoiceSettingsDialog by remember { mutableStateOf(false) }
+    val auroraAppearance = remember(appContext) {
+        appContext.getSharedPreferences("aurora_appearance", Context.MODE_PRIVATE)
+    }
+    var avatarStyle by remember {
+        mutableStateOf(auroraAppearance.getString("avatar_style", "human") ?: "human")
+    }
+    var avatarImagePath by remember {
+        mutableStateOf(auroraAppearance.getString("avatar_image_path", null))
+    }
+    var avatarFiles by remember { mutableStateOf(AvatarCatalog.list(appContext)) }
+    val avatarImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                val imported = withContext(Dispatchers.IO) {
+                    uris.mapNotNull { uri ->
+                        runCatching { AvatarCatalog.importFromUri(appContext, uri) }.getOrNull()
+                    }
+                }
+                avatarFiles = AvatarCatalog.list(appContext)
+                imported.firstOrNull()?.let { file ->
+                    avatarImagePath = file.absolutePath
+                    avatarStyle = "custom"
+                    auroraAppearance.edit()
+                        .putString("avatar_style", "custom")
+                        .putString("avatar_image_path", file.absolutePath)
+                        .apply()
+                    status = "Аватар добавлен в каталог AURORA."
+                }
+                if (imported.isEmpty()) status = "Не удалось импортировать аватар. Поддерживаются PNG, JPEG и WebP до 12 МБ."
+            }
+        }
+    }
     var showDiagnosticsDialog by remember { mutableStateOf(false) }
+    var appUpdateInfo by remember { mutableStateOf<AppUpdateManager.UpdateInfo?>(null) }
+    var appUpdateFile by remember { mutableStateOf<File?>(null) }
+    var appUpdateBusy by remember { mutableStateOf(false) }
+    var appUpdateStatus by remember { mutableStateOf("Проверка ещё не выполнялась.") }
+    var showAppUpdateDialog by remember { mutableStateOf(false) }
+    val appUpdatePreferences = remember(appContext) {
+        appContext.getSharedPreferences("app_update_state", Context.MODE_PRIVATE)
+    }
     var showCapabilitiesDialog by remember { mutableStateOf(false) }
     var visionDownloadBusy by remember { mutableStateOf(false) }
     var visionDownloadProgress by remember { mutableFloatStateOf(0f) }
@@ -396,6 +441,35 @@ fun MainScreen() {
             if (latestSavedChat != null) {
                 messages.addAll(latestSavedChat.messages.takeLast(runtimeConfig.maxHistoryMessages))
                 currentChatId = latestSavedChat.id
+            }
+        }
+    }
+
+    // Check for updates automatically, at most once every 24 hours.
+    // Installation is never automatic: Android still asks the user to confirm.
+    LaunchedEffect(appContext) {
+        val now = System.currentTimeMillis()
+        val lastCheck = appUpdatePreferences.getLong("last_auto_check_ms", 0L)
+        if (now - lastCheck >= 24L * 60L * 60L * 1000L) {
+            appUpdateBusy = true
+            try {
+                val update = AppUpdateManager.checkForUpdate(appContext)
+                appUpdateInfo = update
+                appUpdateFile = null
+                if (update != null) {
+                    appUpdateStatus = "Найдена версия ${update.versionName}."
+                    showAppUpdateDialog = true
+                } else {
+                    appUpdateStatus = "Установлена последняя доступная версия ($appVersion)."
+                }
+                appUpdatePreferences.edit().putLong("last_auto_check_ms", now).apply()
+            } catch (error: Exception) {
+                appUpdateStatus = "Автопроверка не выполнена: ${error.message ?: error.javaClass.simpleName}"
+                appUpdatePreferences.edit()
+                    .putLong("last_auto_check_ms", now - 18L * 60L * 60L * 1000L)
+                    .apply()
+            } finally {
+                appUpdateBusy = false
             }
         }
     }
@@ -1173,7 +1247,7 @@ fun MainScreen() {
             ModalDrawerSheet {
                 Spacer(Modifier.height(20.dp))
                 Text(
-                    "MOBILE AI",
+                    "AURORA",
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
@@ -1305,7 +1379,7 @@ fun MainScreen() {
                 TopAppBar(
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("MOBILE AI", fontWeight = FontWeight.SemiBold)
+                            Text("AURORA", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(6.dp))
                             Text("⌄", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -1318,6 +1392,9 @@ fun MainScreen() {
                         }
                     },
                     actions = {
+                        IconButton(onClick = { showLiveMode = !showLiveMode }) {
+                            Icon(Icons.Default.Mic, contentDescription = if (showLiveMode) "Закрыть Live" else "Открыть Live", tint = if (showLiveMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                        }
                         IconButton(
                             enabled = !busy,
                             onClick = {
@@ -1338,7 +1415,7 @@ fun MainScreen() {
                 )
             },
             bottomBar = {
-                Surface(shadowElevation = 8.dp) {
+                if (!showLiveMode) Surface(shadowElevation = 8.dp) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1403,15 +1480,40 @@ fun MainScreen() {
                 }
             }
         ) { padding ->
-            if (messages.isEmpty()) {
+            if (showLiveMode) {
+                AuroraLiveModeScreen(
+                    avatarStyle = avatarStyle,
+                    avatarImagePath = avatarImagePath,
+                    isThinking = busy,
+                    latestAssistantResponse = messages.lastOrNull { it.speaker != "Вы" }?.text.orEmpty(),
+                    onOpenVoiceSettings = { showVoiceSettingsDialog = true },
+                    onRecognizedText = { recognized ->
+                        input = recognized
+                        scope.launch { delay(120); sendMessage() }
+                    }
+                )
+            } else if (messages.isEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(padding)
-                        .padding(24.dp),
+                        .padding(horizontal = 24.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "AURORA",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        if (busy) "Обрабатываю запрос…" else "Ваш исследовательский ИИ-помощник",
+                        color = MaterialTheme.colorScheme.secondary,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Spacer(Modifier.height(18.dp))
                     Text(
                         "Чем могу помочь?",
                         style = MaterialTheme.typography.headlineSmall,
@@ -1603,6 +1705,54 @@ fun MainScreen() {
                     modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Text("Аватар Live-режима", fontWeight = FontWeight.SemiBold)
+                    AuroraAvatarDisplay(
+                        style = avatarStyle,
+                        imagePath = avatarImagePath,
+                        isThinking = false,
+                        modifier = Modifier.size(144.dp).align(Alignment.CenterHorizontally)
+                    )
+                    AuroraAvatarPicker(
+                        selected = avatarStyle,
+                        onSelected = { selected ->
+                            avatarStyle = selected
+                            avatarImagePath = null
+                            auroraAppearance.edit()
+                                .putString("avatar_style", selected)
+                                .remove("avatar_image_path")
+                                .apply()
+                        }
+                    )
+                    Button(
+                        onClick = { avatarImportLauncher.launch(arrayOf("image/png", "image/jpeg", "image/webp")) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Загрузить сторонний аватар") }
+                    Button(onClick = { showVoiceSettingsDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Голос и речь Live-режима")
+                    }
+                    if (avatarFiles.isNotEmpty()) {
+                        Text("Мои аватары", fontWeight = FontWeight.SemiBold)
+                        avatarFiles.forEach { file ->
+                            FilterChip(
+                                selected = avatarImagePath == file.absolutePath,
+                                onClick = {
+                                    avatarImagePath = file.absolutePath
+                                    avatarStyle = "custom"
+                                    auroraAppearance.edit()
+                                        .putString("avatar_style", "custom")
+                                        .putString("avatar_image_path", file.absolutePath)
+                                        .apply()
+                                },
+                                label = { Text(file.nameWithoutExtension) }
+                            )
+                        }
+                    }
+                    Text(
+                        "Каталог аватаров: ${AvatarCatalog.directory(appContext).absolutePath}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    HorizontalDivider()
                     Text("Режим: ${if (mode == AgentMode.LOCAL) "Локальный" else "Гибридный"}")
                     Text("Параметры интерфейса и промпт сохраняются отдельно от APK.")
                     HorizontalDivider()
@@ -1930,6 +2080,40 @@ fun MainScreen() {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+
+                    HorizontalDivider()
+                    Text("Обновление приложения", fontWeight = FontWeight.SemiBold)
+                    OutlinedButton(
+                        enabled = !appUpdateBusy,
+                        onClick = {
+                            appUpdateBusy = true
+                            scope.launch {
+                                try {
+                                    val update = AppUpdateManager.checkForUpdate(appContext)
+                                    appUpdateInfo = update
+                                    appUpdateFile = null
+                                    if (update == null) {
+                                        appUpdateStatus = "Установлена последняя доступная версия ($appVersion)."
+                                    } else {
+                                        appUpdateStatus = "Найдена версия ${update.versionName}."
+                                        showAppUpdateDialog = true
+                                    }
+                                } catch (error: Exception) {
+                                    appUpdateStatus = "Проверка не выполнена: ${error.message ?: error.javaClass.simpleName}"
+                                } finally {
+                                    appUpdateBusy = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (appUpdateBusy) "Проверка…" else "Проверить обновления")
+                    }
+                    Text(
+                        appUpdateStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             },
             confirmButton = {
@@ -1976,6 +2160,73 @@ fun MainScreen() {
             },
             dismissButton = {
                 TextButton(onClick = { showSettingsDialog = false }) { Text("Отмена") }
+            }
+        )
+    }
+
+    if (showVoiceSettingsDialog) {
+        AuroraVoiceSettingsDialog(onDismiss = { showVoiceSettingsDialog = false })
+    }
+
+    if (showAppUpdateDialog && appUpdateInfo != null) {
+        val update = appUpdateInfo!!
+        AlertDialog(
+            onDismissRequest = { if (!appUpdateBusy) showAppUpdateDialog = false },
+            title = { Text("Обновление AURORA") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Доступна версия ${update.versionName} (build ${update.versionCode}).")
+                    if (update.releaseNotes.isNotBlank()) {
+                        Text(update.releaseNotes.take(3000))
+                    }
+                    if (!update.signatureMatches) {
+                        Text(
+                            "Подпись APK отличается от установленной. Android не разрешит обновление поверх этой копии. Нужен однократный переход на постоянную подпись с предварительным резервным копированием данных.",
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else {
+                        Text("Подпись проверена. После подтверждения Android откроет системный установщик. Данные приложения сохраняются.")
+                    }
+                    if (appUpdateStatus.isNotBlank()) {
+                        Text(appUpdateStatus, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !appUpdateBusy && update.signatureMatches,
+                    onClick = {
+                        appUpdateBusy = true
+                        scope.launch {
+                            try {
+                                val apk = appUpdateFile ?: AppUpdateManager.downloadAndVerify(appContext, update)
+                                    .also { appUpdateFile = it }
+                                appUpdateStatus = "APK проверен. Открываю системный установщик…"
+                                val launched = AppUpdateManager.openInstaller(appContext, apk)
+                                if (!launched) {
+                                    appUpdateStatus = "Разрешите AURORA устанавливать APK в системных настройках, затем вернитесь сюда и нажмите «Установить» ещё раз."
+                                }
+                            } catch (error: Exception) {
+                                appUpdateStatus = "Обновление не выполнено: ${error.message ?: error.javaClass.simpleName}"
+                            } finally {
+                                appUpdateBusy = false
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        when {
+                            appUpdateBusy -> "Подготовка…"
+                            appUpdateFile != null -> "Установить"
+                            else -> "Скачать и установить"
+                        }
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { if (!appUpdateBusy) showAppUpdateDialog = false }) {
+                    Text("Закрыть")
+                }
             }
         )
     }

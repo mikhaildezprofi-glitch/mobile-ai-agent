@@ -1,6 +1,60 @@
-# GitLab CI is intentionally disabled.
-# GitHub Actions is the canonical mirror/sync and Android build runner.
-# The GitHub workflow polls GitLab main hourly as a fallback.
 workflow:
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "feature/aurora-mobile-interface"'
     - when: never
+
+stages:
+  - verify
+
+android-verify:
+  stage: verify
+  image: gradle:8.14.3-jdk17
+  timeout: 60m
+  variables:
+    ANDROID_HOME: "$CI_PROJECT_DIR/.android-sdk"
+    ANDROID_SDK_ROOT: "$CI_PROJECT_DIR/.android-sdk"
+    GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
+    GIT_DEPTH: "1"
+  cache:
+    key: "aurora-android-gradle-v3"
+    paths:
+      - .gradle/caches/
+      - .gradle/wrapper/
+      - .android-sdk/
+  before_script:
+    - apt-get update
+    - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends wget unzip git python3 ca-certificates
+    - mkdir -p "$ANDROID_HOME/cmdline-tools"
+    - wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/android-cmdline-tools.zip
+    - mkdir -p /tmp/android-cmdline-tools
+    - unzip -q /tmp/android-cmdline-tools.zip -d /tmp/android-cmdline-tools
+    - rm -rf "$ANDROID_HOME/cmdline-tools/latest"
+    - mkdir -p "$ANDROID_HOME/cmdline-tools/latest"
+    - cp -a /tmp/android-cmdline-tools/cmdline-tools/. "$ANDROID_HOME/cmdline-tools/latest/"
+    - export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+    - set +o pipefail
+    - yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null
+    - set -o pipefail
+    - sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.13113456" "cmake;3.31.6"
+    - mkdir -p third_party
+    - git clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git third_party/llama.cpp
+    - git -C third_party/llama.cpp checkout 3de52ac38818978d6da8f386eda43a856e53714a
+    - sed -i 's/listOf("arm64-v8a", "x86_64")/listOf("arm64-v8a")/' third_party/llama.cpp/examples/llama.android/lib/build.gradle.kts
+    - python3 scripts/patch-llama-diagnostics.py
+  script:
+    - export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+    - if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then echo "ANDROID_EMULATOR_KVM=available"; else echo "ANDROID_EMULATOR_KVM=unavailable"; fi
+    - gradle --no-daemon --stacktrace :app:testDebugUnitTest
+    - gradle --no-daemon --stacktrace :app:assembleDebug
+    - bash scripts/test-runtime-config.sh
+  artifacts:
+    when: always
+    expire_in: 14 days
+    reports:
+      junit:
+        - app/build/test-results/testDebugUnitTest/*.xml
+    paths:
+      - app/build/outputs/apk/debug/app-debug.apk
+      - app/build/reports/tests/
+      - app/build/reports/

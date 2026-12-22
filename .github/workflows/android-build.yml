@@ -158,10 +158,15 @@ jobs:
           code = re.search(r"versionCode\s*=\s*(\d+)", gradle)
           name = re.search(r'versionName\s*=\s*"([^"]+)"', gradle)
           suffix = re.search(r'versionNameSuffix\s*=\s*"([^"]+)"', gradle)
+          app_id = re.search(r'applicationId\s*=\s*"([^"]+)"', gradle)
+          app_id_suffix = re.search(r'applicationIdSuffix\s*=\s*"([^"]+)"', gradle)
           apk = pathlib.Path("app/build/outputs/apk/debug/app-debug.apk")
           version_name = name.group(1) if name else None
           if version_name and suffix:
               version_name += suffix.group(1)
+          application_id = app_id.group(1) if app_id else None
+          if application_id and app_id_suffix:
+              application_id += app_id_suffix.group(1)
           data = {
               "source_commit": os.environ["SOURCE_SHA"],
               "github_build_commit": os.environ["TARGET_SHA"],
@@ -169,6 +174,7 @@ jobs:
               "github_run_number": os.environ["GITHUB_RUN_NUMBER"],
               "version_code": int(code.group(1)) if code else None,
               "version_name": version_name,
+              "application_id": application_id,
               "apk_sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
               "apk_signature_verified": True,
               "apk_signing_mode": os.environ.get("APK_SIGNING_MODE", "unknown"),
@@ -190,8 +196,12 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Block public release when persistent signing is not configured
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/heads/sync/') && env.APK_SIGNING_MODE != 'persistent-github-secret'
+        run: echo "::warning::APK artifact built, but no GitHub Release was published because the persistent signing keystore is not configured."
+
       - name: Publish per-build release for GitLab and device pickup
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/heads/sync/')
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/heads/sync/') && env.APK_SIGNING_MODE == 'persistent-github-secret'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash

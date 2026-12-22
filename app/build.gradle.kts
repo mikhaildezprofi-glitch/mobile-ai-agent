@@ -12,14 +12,14 @@ android {
         applicationId = "com.mikhaildezprofi.mobileaiagent"
         minSdk = 33
         targetSdk = 36
-        versionCode = 23
-        versionName = "0.4.1"
+        versionCode = 24
+        versionName = "0.4.2"
     }
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+            applicationIdSuffix = ".aurora.test"
+            versionNameSuffix = "-aurora-test"
         }
         release {
             isMinifyEnabled = false
