@@ -140,7 +140,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          PACKAGE="com.mikhailprofi.mobileaiagent.aurora.test"
+          PACKAGE="com.mikhaildezprofi.mobileaiagent.aurora.test"
           AVD_NAME="aurora-ota"
           EMULATOR_LOG="$RUNNER_TEMP/ota/emulator.log"
           mkdir -p "$RUNNER_TEMP/ota"
