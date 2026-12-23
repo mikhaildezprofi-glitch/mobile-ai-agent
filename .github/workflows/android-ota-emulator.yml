@@ -137,26 +137,61 @@ jobs:
       - name: Install v24, write app-private marker, then OTA-update to v25
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          disable-animations: true
-          emulator-options: -no-window -no-audio -no-boot-anim -camera-back none
-          script: |
-            set -eu
-            PACKAGE="com.mikhaildezprofi.mobileaiagent.aurora.test"
-            adb install "$RUNNER_TEMP/ota/baseline-v24.apk"
-            adb shell run-as "$PACKAGE" sh -c "mkdir -p files/ota-validation && printf 'AURORA_OTA_DATA_PRESERVATION_OK' > files/ota-validation/marker.txt"
-            adb install -r "$RUNNER_TEMP/ota/candidate-v25.apk"
-            VERSION_LINE="$(adb shell dumpsys package "$PACKAGE" | grep -m1 'versionCode=')"
-            echo "$VERSION_LINE"
-            echo "$VERSION_LINE" | grep -q 'versionCode=25'
-            MARKER="$(adb shell run-as "$PACKAGE" cat files/ota-validation/marker.txt | tr -d '\r')"
-            test "$MARKER" = "AURORA_OTA_DATA_PRESERVATION_OK"
-            echo "OTA_PACKAGE_UPDATE=PASS"
-            echo "OTA_VERSION_CODE_24_TO_25=PASS"
-            echo "OTA_APP_PRIVATE_DATA_PRESERVED=PASS"
-            echo "OTA_SIGNER_CONTINUITY=PASS"
+        shell: bash
+        run: |
+          set -euo pipefail
+          PACKAGE="com.mikhailprofi.mobileaiagent.aurora.test"
+          AVD_NAME="aurora-ota"
+          EMULATOR_LOG="$RUNNER_TEMP/ota/emulator.log"
+          mkdir -p "$RUNNER_TEMP/ota"
+          cleanup() {
+            adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
+          }
+          failure_diagnostics() {
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              echo "OTA validation failed; collecting emulator diagnostics."
+              adb -s emulator-5554 logcat -d -t 300 2>/dev/null || true
+              tail -n 160 "$EMULATOR_LOG" 2>/dev/null || true
+            fi
+            cleanup
+            exit "$status"
+          }
+          trap failure_diagnostics EXIT
+
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager --install "platform-tools" "platforms;android-35" "emulator" "system-images;android-35;google_apis;x86_64" >/dev/null
+          echo "no" | avdmanager create avd --force -n "$AVD_NAME" --package "system-images;android-35;google_apis;x86_64" --device "pixel_6"
+          printf 'hw.cpu.ncore=2\n' >> "$HOME/.android/avd/$AVD_NAME.avd/config.ini"
+
+          adb kill-server || true
+          adb start-server
+          emulator -port 5554 -avd "$AVD_NAME" -no-window -no-audio -no-boot-anim -no-snapshot -no-accel -gpu swiftshader_indirect >"$EMULATOR_LOG" 2>&1 &
+          echo "Waiting for emulator device..."
+          adb -s emulator-5554 wait-for-device
+          booted=""
+          for attempt in $(seq 1 900); do
+            booted="$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r' || true)"
+            if [ "$booted" = "1" ]; then
+              break
+            fi
+            sleep 1
+          done
+          test "$booted" = "1"
+          echo "EMULATOR_BOOT=PASS"
+          adb -s emulator-5554 shell settings put global window_animation_scale 0 || true
+          adb -s emulator-5554 shell settings put global transition_animation_scale 0 || true
+          adb -s emulator-5554 shell settings put global animator_duration_scale 0 || true
+
+          adb -s emulator-5554 install "$RUNNER_TEMP/ota/baseline-v24.apk"
+          adb -s emulator-5554 shell run-as "$PACKAGE" sh -c "mkdir -p files/ota-validation && printf 'AURORA_OTA_DATA_PRESERVATION_OK' > files/ota-validation/marker.txt"
+          adb -s emulator-5554 install -r "$RUNNER_TEMP/ota/candidate-v25.apk"
+          VERSION_LINE="$(adb -s emulator-5554 shell dumpsys package "$PACKAGE" | grep -m1 'versionCode=')"
+          echo "$VERSION_LINE"
+          echo "$VERSION_LINE" | grep -q 'versionCode=25'
+          MARKER="$(adb -s emulator-5554 shell run-as "$PACKAGE" cat files/ota-validation/marker.txt | tr -d '\\r')"
+          test "$MARKER" = "AURORA_OTA_DATA_PRESERVATION_OK"
+          echo "OTA_PACKAGE_UPDATE=PASS"
+          echo "OTA_VERSION_CODE_24_TO_25=PASS"
+          echo "OTA_APP_PRIVATE_DATA_PRESERVED=PASS"
+          echo "OTA_SIGNER_CONTINUITY=PASS"
