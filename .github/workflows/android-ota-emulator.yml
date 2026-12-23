@@ -166,7 +166,7 @@ jobs:
 
           adb kill-server || true
           adb start-server
-          emulator -port 5554 -avd "$AVD_NAME" -no-window -no-audio -no-boot-anim -no-snapshot -no-accel -gpu swiftshader_indirect >"$EMULATOR_LOG" 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -port 5554 -avd "$AVD_NAME" -no-window -no-audio -no-boot-anim -no-snapshot -no-accel -gpu swiftshader_indirect >"$EMULATOR_LOG" 2>&1 &
           echo "Waiting for emulator device..."
           adb -s emulator-5554 wait-for-device
           booted=""
