@@ -144,13 +144,13 @@ jobs:
           EMULATOR_LOG="$RUNNER_TEMP/ota/emulator.log"
           mkdir -p "$RUNNER_TEMP/ota"
           cleanup() {
-            adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
+            timeout 10s adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
           }
           failure_diagnostics() {
             status=$?
             if [ "$status" -ne 0 ]; then
-              echo "OTA validation failed; collecting emulator diagnostics."
-              adb -s emulator-5554 logcat -d -t 300 2>/dev/null || true
+              echo "OTA validation failed; collecting bounded emulator diagnostics."
+              timeout 20s adb -s emulator-5554 logcat -d -t 300 2>/dev/null || true
               tail -n 160 "$EMULATOR_LOG" 2>/dev/null || true
             fi
             cleanup
@@ -158,7 +158,9 @@ jobs:
           }
           trap failure_diagnostics EXIT
 
-          yes | sdkmanager --licenses >/dev/null
+          # android-actions/setup-android accepts SDK licenses. Avoid piping yes into
+          # sdkmanager: it closes stdin after the final license, SIGPIPEs yes, and
+          # causes pipefail to fail even when license acceptance succeeded.
           sdkmanager --install "platform-tools" "platforms;android-35" "emulator" "system-images;android-35;google_apis;x86_64" >/dev/null
           echo "no" | avdmanager create avd --force -n "$AVD_NAME" --package "system-images;android-35;google_apis;x86_64" --device "pixel_6"
           printf 'hw.cpu.ncore=2\n' >> "$HOME/.android/avd/$AVD_NAME.avd/config.ini"
@@ -167,7 +169,7 @@ jobs:
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -port 5554 -avd "$AVD_NAME" -no-window -no-audio -no-boot-anim -no-snapshot -no-accel -gpu swiftshader_indirect >"$EMULATOR_LOG" 2>&1 &
           echo "Waiting for emulator device..."
-          adb -s emulator-5554 wait-for-device
+          timeout 60s adb -s emulator-5554 wait-for-device
           booted=""
           for attempt in $(seq 1 900); do
             booted="$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r' || true)"
