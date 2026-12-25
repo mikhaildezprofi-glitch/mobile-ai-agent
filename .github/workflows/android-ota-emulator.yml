@@ -163,7 +163,6 @@ jobs:
           # causes pipefail to fail even when license acceptance succeeded.
           sdkmanager --install "platform-tools" "platforms;android-35" "emulator" "system-images;android-35;google_apis;x86_64" >/dev/null
           echo "no" | avdmanager create avd --force -n "$AVD_NAME" --package "system-images;android-35;google_apis;x86_64" --device "pixel_6"
-          printf 'hw.cpu.ncore=2\n' >> "$HOME/.android/avd/$AVD_NAME.avd/config.ini"
 
           adb kill-server || true
           adb start-server
@@ -172,7 +171,7 @@ jobs:
           timeout 60s adb -s emulator-5554 wait-for-device
           booted=""
           for attempt in $(seq 1 900); do
-            booted="$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r' || true)"
+            booted="$(timeout 10s adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r' || true)"
             if [ "$booted" = "1" ]; then
               break
             fi
