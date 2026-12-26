@@ -141,6 +141,8 @@ jobs:
           set -euo pipefail
           PACKAGE="com.mikhaildezprofi.mobileaiagent.aurora.test"
           AVD_NAME="aurora-ota"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/android-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           EMULATOR_LOG="$RUNNER_TEMP/ota/emulator.log"
           mkdir -p "$RUNNER_TEMP/ota"
           cleanup() {
@@ -163,6 +165,10 @@ jobs:
           # causes pipefail to fail even when license acceptance succeeded.
           sdkmanager --install "platform-tools" "platforms;android-35" "emulator" "system-images;android-35;google_apis;x86_64" >/dev/null
           echo "no" | avdmanager create avd --force -n "$AVD_NAME" --package "system-images;android-35;google_apis;x86_64" --device "pixel_6"
+          test -f "$ANDROID_AVD_HOME/$AVD_NAME.ini"
+          test -d "$ANDROID_AVD_HOME/$AVD_NAME.avd"
+          echo "AVD_HOME=$ANDROID_AVD_HOME"
+          ls -la "$ANDROID_AVD_HOME"
 
           adb kill-server || true
           adb start-server
