@@ -1,0 +1,1 @@
+These JVM tests mirror the Cloud contract v1 fixtures. The canonical fixtures currently live in project-agent-hub/contracts/v1/fixtures; keep their fields and enum values synchronized when either side changes.
