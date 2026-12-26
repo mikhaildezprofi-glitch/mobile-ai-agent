@@ -134,8 +134,6 @@ jobs:
           rm -f "$KEYSTORE"
 
       - name: Install v24, write app-private marker, then OTA-update to v25
-        env:
-          ANDROID_I_WANT_MY_TCG: 'yes'
         shell: bash
         run: |
           set -euo pipefail
@@ -170,9 +168,15 @@ jobs:
           echo "AVD_HOME=$ANDROID_AVD_HOME"
           ls -la "$ANDROID_AVD_HOME"
 
+          # GitHub-hosted Linux runners provide Android hardware acceleration.
+          # Fail early if KVM is unavailable; do not force TCG or disable acceleration.
+          test -c /dev/kvm
+          test -r /dev/kvm
+          test -w /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -accel-check
           adb kill-server || true
           adb start-server
-          "$ANDROID_HOME/emulator/emulator" -port 5554 -avd "$AVD_NAME" -no-window -no-audio -no-boot-anim -no-snapshot -no-accel -gpu swiftshader_indirect >"$EMULATOR_LOG" 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -port 5554 -avd "$AVD_NAME" -no-window -no-audio -no-boot-anim -no-snapshot -accel on -gpu swiftshader_indirect >"$EMULATOR_LOG" 2>&1 &
           echo "Waiting for emulator device..."
           timeout 60s adb -s emulator-5554 wait-for-device
           booted=""
