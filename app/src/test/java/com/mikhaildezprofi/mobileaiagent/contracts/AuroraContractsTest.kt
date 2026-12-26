@@ -10,39 +10,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AuroraContractsTest {
-    private val envelopeFixture = """
-        {
-          "schema_version":"1.0",
-          "message_id":"11111111-1111-4111-8111-111111111111",
-          "correlation_id":"22222222-2222-4222-8222-222222222222",
-          "causation_id":null,
-          "principal_id":"user_demo",
-          "device_id":"android_demo_01",
-          "session_id":"session_demo",
-          "occurred_at":"2026-12-26T12:00:00Z",
-          "source":"mobile",
-          "type":"task.created",
-          "payload":{"task_id":"task_demo_01","status":"local_pending_sync"}
-        }
-    """.trimIndent()
+    private fun fixture(name: String): String =
+        requireNotNull(javaClass.classLoader?.getResource("aurora-contracts/$name")) {
+            "Missing shared contract fixture: $name"
+        }.readText()
 
-    private val taskFixture = """
-        {
-          "task_id":"task_demo_01",
-          "task_type":"research.question",
-          "title":"Check a bounded hypothesis",
-          "input":{"question":"Does the test fixture validate?"},
-          "requested_by":"user_demo",
-          "assigned_to":null,
-          "priority":50,
-          "idempotency_key":"0123456789abcdef-demo",
-          "created_at":"2026-12-26T12:00:00Z",
-          "deadline_at":null,
-          "required_capabilities":["research.read"],
-          "approval_requirement":"human",
-          "status":"local_pending_sync"
-        }
-    """.trimIndent()
+    private val envelopeFixture by lazy { fixture("envelope.valid.json") }
+    private val taskFixture by lazy { fixture("task.valid.json") }
 
     @Test
     fun cloudEnvelopeFixtureDecodesAndRoundTrips() {
