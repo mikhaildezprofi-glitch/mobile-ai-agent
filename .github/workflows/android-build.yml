@@ -2,7 +2,7 @@ name: Android APK Build
 
 on:
   push:
-    branches: [ 'sync/**', 'feature/ota-apk-signer-verification' ]
+    branches: [ 'sync/**', 'feature/ota-apk-signer-verification', 'feature/aurora-contracts-kotlin' ]
     paths:
       - 'app/**'
       - 'llama/**'
