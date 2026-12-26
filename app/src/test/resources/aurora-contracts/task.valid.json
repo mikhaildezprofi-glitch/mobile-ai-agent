@@ -1,0 +1,19 @@
+{
+  "task_id": "task_demo_01",
+  "task_type": "research.question",
+  "title": "Check a bounded hypothesis",
+  "input": {
+    "question": "Does the test fixture validate?"
+  },
+  "requested_by": "user_demo",
+  "assigned_to": null,
+  "priority": 50,
+  "idempotency_key": "0123456789abcdef-demo",
+  "created_at": "2026-12-26T12:00:00Z",
+  "deadline_at": null,
+  "required_capabilities": [
+    "research.read"
+  ],
+  "approval_requirement": "human",
+  "status": "local_pending_sync"
+}

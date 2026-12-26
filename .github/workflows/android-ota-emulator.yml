@@ -1,0 +1,203 @@
+name: Android OTA Emulator Validation
+
+on:
+  push:
+    branches: [ 'feature/ota-apk-signer-verification' ]
+    paths:
+      - 'app/**'
+      - 'llama/**'
+      - 'gradle/**'
+      - 'third_party/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - 'scripts/patch-llama-diagnostics.py'
+      - '.github/workflows/android-ota-emulator.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ota-emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ota-update:
+    # x86_64 runner avoids ARM64 AAPT2 incompatibility; APK includes ARM64 and x86_64 native ABIs.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Set up Android SDK, NDK and CMake
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK, NDK and CMake packages
+        run: |
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.13113456" "cmake;3.31.6"
+
+      - name: Checkout pinned llama.cpp
+        uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 3de52ac38818978d6da8f386eda43a856e53714a
+          path: third_party/llama.cpp
+          fetch-depth: 1
+
+      - name: Prepare native build
+        run: |
+          sed -i 's/listOf("arm64-v8a")/listOf("arm64-v8a", "x86_64")/' third_party/llama.cpp/examples/llama.android/lib/build.gradle.kts
+          python3 scripts/patch-llama-diagnostics.py
+
+      - name: Run unit tests
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
+
+      - name: Build version 24 baseline APK
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Sign and verify baseline APK
+        env:
+          AURORA_RELEASE_KEYSTORE_B64: ${{ secrets.AURORA_RELEASE_KEYSTORE_B64 }}
+          AURORA_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.AURORA_RELEASE_KEYSTORE_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${AURORA_RELEASE_KEYSTORE_B64}"
+          test -n "${AURORA_RELEASE_KEYSTORE_PASSWORD}"
+          KEYSTORE="$RUNNER_TEMP/aurora-release.p12"
+          printf '%s' "$AURORA_RELEASE_KEYSTORE_B64" | base64 --decode > "$KEYSTORE"
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias mobile-ai-agent --ks-pass env:AURORA_RELEASE_KEYSTORE_PASSWORD --key-pass env:AURORA_RELEASE_KEYSTORE_PASSWORD "$APK"
+          "$APKSIGNER" verify --verbose "$APK"
+          CERT_OUTPUT="$("$APKSIGNER" verify --print-certs "$APK")"
+          printf '%s\n' "$CERT_OUTPUT"
+          CERT_NORMALIZED="$(printf '%s' "$CERT_OUTPUT" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          echo "$CERT_NORMALIZED" | grep -q '31051060b90d2c3bde077ea094931c3940f55019e3846b92ce395fbee4f15abb'
+          mkdir -p "$RUNNER_TEMP/ota"
+          cp "$APK" "$RUNNER_TEMP/ota/baseline-v24.apk"
+          rm -f "$KEYSTORE"
+
+      - name: Build version 25 OTA candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          path = Path("app/build.gradle.kts")
+          source = path.read_text()
+          updated, count = re.subn(r'(versionCode\s*=\s*)24\b', r'\g<1>25', source, count=1)
+          if count != 1:
+              raise SystemExit("Expected exactly one versionCode = 24 declaration")
+          path.write_text(updated)
+          PY
+          gradle --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Sign and verify version 25 candidate
+        env:
+          AURORA_RELEASE_KEYSTORE_B64: ${{ secrets.AURORA_RELEASE_KEYSTORE_B64 }}
+          AURORA_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.AURORA_RELEASE_KEYSTORE_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYSTORE="$RUNNER_TEMP/aurora-release.p12"
+          printf '%s' "$AURORA_RELEASE_KEYSTORE_B64" | base64 --decode > "$KEYSTORE"
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias mobile-ai-agent --ks-pass env:AURORA_RELEASE_KEYSTORE_PASSWORD --key-pass env:AURORA_RELEASE_KEYSTORE_PASSWORD "$APK"
+          "$APKSIGNER" verify --verbose "$APK"
+          CERT_OUTPUT="$("$APKSIGNER" verify --print-certs "$APK")"
+          printf '%s\n' "$CERT_OUTPUT"
+          CERT_NORMALIZED="$(printf '%s' "$CERT_OUTPUT" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          echo "$CERT_NORMALIZED" | grep -q '31051060b90d2c3bde077ea094931c3940f55019e3846b92ce395fbee4f15abb'
+          cp "$APK" "$RUNNER_TEMP/ota/candidate-v25.apk"
+          rm -f "$KEYSTORE"
+
+      - name: Install v24, write app-private marker, then OTA-update to v25
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
+        shell: bash
+        run: |
+          set -euo pipefail
+          PACKAGE="com.mikhaildezprofi.mobileaiagent.aurora.test"
+          AVD_NAME="aurora-ota"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/android-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          EMULATOR_LOG="$RUNNER_TEMP/ota/emulator.log"
+          mkdir -p "$RUNNER_TEMP/ota"
+          cleanup() {
+            timeout 10s adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
+          }
+          failure_diagnostics() {
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              echo "OTA validation failed; collecting bounded emulator diagnostics."
+              timeout 20s adb -s emulator-5554 logcat -d -t 300 2>/dev/null || true
+              tail -n 160 "$EMULATOR_LOG" 2>/dev/null || true
+            fi
+            cleanup
+            exit "$status"
+          }
+          trap failure_diagnostics EXIT
+
+          # android-actions/setup-android accepts SDK licenses. Avoid piping yes into
+          # sdkmanager: it closes stdin after the final license, SIGPIPEs yes, and
+          # causes pipefail to fail even when license acceptance succeeded.
+          sdkmanager --install "platform-tools" "platforms;android-35" "emulator" "system-images;android-35;google_apis;x86_64" >/dev/null
+          echo "no" | avdmanager create avd --force -n "$AVD_NAME" --package "system-images;android-35;google_apis;x86_64" --device "pixel_6"
+          test -f "$ANDROID_AVD_HOME/$AVD_NAME.ini"
+          test -d "$ANDROID_AVD_HOME/$AVD_NAME.avd"
+          echo "AVD_HOME=$ANDROID_AVD_HOME"
+          ls -la "$ANDROID_AVD_HOME"
+
+          adb kill-server || true
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -port 5554 -avd "$AVD_NAME" -no-window -no-audio -no-boot-anim -no-snapshot -no-accel -gpu swiftshader_indirect >"$EMULATOR_LOG" 2>&1 &
+          echo "Waiting for emulator device..."
+          timeout 60s adb -s emulator-5554 wait-for-device
+          booted=""
+          for attempt in $(seq 1 900); do
+            booted="$(timeout 10s adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r' || true)"
+            if [ "$booted" = "1" ]; then
+              break
+            fi
+            sleep 1
+          done
+          test "$booted" = "1"
+          echo "EMULATOR_BOOT=PASS"
+          adb -s emulator-5554 shell settings put global window_animation_scale 0 || true
+          adb -s emulator-5554 shell settings put global transition_animation_scale 0 || true
+          adb -s emulator-5554 shell settings put global animator_duration_scale 0 || true
+
+          adb -s emulator-5554 install "$RUNNER_TEMP/ota/baseline-v24.apk"
+          adb -s emulator-5554 shell run-as "$PACKAGE" sh -c "mkdir -p files/ota-validation && printf 'AURORA_OTA_DATA_PRESERVATION_OK' > files/ota-validation/marker.txt"
+          adb -s emulator-5554 install -r "$RUNNER_TEMP/ota/candidate-v25.apk"
+          VERSION_LINE="$(adb -s emulator-5554 shell dumpsys package "$PACKAGE" | grep -m1 'versionCode=')"
+          echo "$VERSION_LINE"
+          echo "$VERSION_LINE" | grep -q 'versionCode=25'
+          MARKER="$(adb -s emulator-5554 shell run-as "$PACKAGE" cat files/ota-validation/marker.txt | tr -d '\\r')"
+          test "$MARKER" = "AURORA_OTA_DATA_PRESERVATION_OK"
+          echo "OTA_PACKAGE_UPDATE=PASS"
+          echo "OTA_VERSION_CODE_24_TO_25=PASS"
+          echo "OTA_APP_PRIVATE_DATA_PRESERVED=PASS"
+          echo "OTA_SIGNER_CONTINUITY=PASS"

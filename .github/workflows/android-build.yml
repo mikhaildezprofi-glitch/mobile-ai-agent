@@ -2,7 +2,7 @@ name: Android APK Build
 
 on:
   push:
-    branches: [ 'sync/**' ]
+    branches: [ 'sync/**', 'feature/ota-apk-signer-verification', 'feature/aurora-contracts-kotlin' ]
     paths:
       - 'app/**'
       - 'llama/**'
@@ -93,36 +93,44 @@ jobs:
 
       - name: Sign APK with persistent GitHub secret (optional)
         env:
-          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
-          ANDROID_DEBUG_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_DEBUG_KEYSTORE_PASSWORD }}
+          AURORA_RELEASE_KEYSTORE_B64: ${{ secrets.AURORA_RELEASE_KEYSTORE_B64 }}
+          AURORA_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.AURORA_RELEASE_KEYSTORE_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
           APK="app/build/outputs/apk/debug/app-debug.apk"
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
 
-          if [[ -z "${ANDROID_DEBUG_KEYSTORE_BASE64}" && -z "${ANDROID_DEBUG_KEYSTORE_PASSWORD}" ]]; then
+          # Pull-request builds are validation artifacts, never public releases.
+          # Do not let stale/malformed release secrets block unit tests and debug APK CI.
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            echo "APK_SIGNING_MODE=ephemeral-debug" >> "$GITHUB_ENV"
+            echo "Pull request validation uses the standard ephemeral debug signer."
+            exit 0
+          fi
+
+          if [[ -z "${AURORA_RELEASE_KEYSTORE_B64}" && -z "${AURORA_RELEASE_KEYSTORE_PASSWORD}" ]]; then
             echo "APK_SIGNING_MODE=ephemeral-debug" >> "$GITHUB_ENV"
             echo "Persistent signing secrets are not configured; using the standard debug signer."
             exit 0
           fi
 
-          if [[ -z "${ANDROID_DEBUG_KEYSTORE_BASE64}" || -z "${ANDROID_DEBUG_KEYSTORE_PASSWORD}" ]]; then
-            echo "Both ANDROID_DEBUG_KEYSTORE_BASE64 and ANDROID_DEBUG_KEYSTORE_PASSWORD must be configured." >&2
+          if [[ -z "${AURORA_RELEASE_KEYSTORE_B64}" || -z "${AURORA_RELEASE_KEYSTORE_PASSWORD}" ]]; then
+            echo "Both AURORA_RELEASE_KEYSTORE_B64 and AURORA_RELEASE_KEYSTORE_PASSWORD must be configured." >&2
             exit 1
           fi
 
           KEYSTORE="$RUNNER_TEMP/mobile-ai-agent-signing.p12"
           SIGNED_APK="$RUNNER_TEMP/app-debug-signed.apk"
-          printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          printf '%s' "$AURORA_RELEASE_KEYSTORE_B64" | base64 --decode > "$KEYSTORE"
           test -s "$KEYSTORE"
 
           "$APKSIGNER" sign \
             --ks "$KEYSTORE" \
             --ks-type PKCS12 \
             --ks-key-alias mobile-ai-agent \
-            --ks-pass env:ANDROID_DEBUG_KEYSTORE_PASSWORD \
-            --key-pass env:ANDROID_DEBUG_KEYSTORE_PASSWORD \
+            --ks-pass env:AURORA_RELEASE_KEYSTORE_PASSWORD \
+            --key-pass env:AURORA_RELEASE_KEYSTORE_PASSWORD \
             --out "$SIGNED_APK" \
             "$APK"
           mv "$SIGNED_APK" "$APK"
